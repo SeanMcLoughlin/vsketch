@@ -1,21 +1,29 @@
 import math
+import re
 from typing import Any, Dict, Mapping
 
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
+    QLineEdit,
+    QPushButton,
     QSpinBox,
     QTextEdit,
+    QWidget,
 )
 
 import vsketch
 
 _MAX_INT = (2**31) - 1
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class ChoiceParamWidget(QComboBox):
@@ -120,6 +128,64 @@ class TextParamWidget(QTextEdit):
         self.setText(str(self._param.value))
 
 
+class ColorParamWidget(QWidget):
+    """Swatch button plus hex field for string params holding a ``#rrggbb``
+    color. The swatch opens a color dialog that updates the sketch live;
+    cancelling it restores the previous color."""
+
+    value_changed = Signal()
+
+    def __init__(self, param: vsketch.Param, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._param = param
+
+        self._swatch = QPushButton()
+        self._swatch.setFixedWidth(40)
+        self._swatch.clicked.connect(self.open_dialog)  # type: ignore
+        self._edit = QLineEdit()
+        self._edit.editingFinished.connect(self.update_from_text)  # type: ignore
+
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._swatch)
+        layout.addWidget(self._edit)
+        self.setLayout(layout)
+
+        self.update_from_param()
+
+    def open_dialog(self) -> None:
+        original = str(self._param.value)
+        dialog = QColorDialog(QColor(original), self)
+        dialog.currentColorChanged.connect(  # type: ignore
+            lambda color: self.set_color(color.name())
+        )
+        if not dialog.exec():
+            self.set_color(original)
+        else:
+            self.set_color(dialog.selectedColor().name())
+        dialog.deleteLater()
+
+    def update_from_text(self) -> None:
+        text = self._edit.text().strip()
+        if _HEX_COLOR.match(text):
+            self.set_color(text)
+        else:
+            self.update_from_param()
+
+    def set_color(self, color: str) -> None:
+        if color.lower() == str(self._param.value).lower():
+            return
+        self._param.set_value_with_validation(color)
+        self.update_from_param()
+        # noinspection PyUnresolvedReferences
+        self.value_changed.emit()  # type: ignore
+
+    def update_from_param(self) -> None:
+        color = str(self._param.value)
+        self._edit.setText(color)
+        self._swatch.setStyleSheet(f"background-color: {color}; border: 1px solid #888;")
+
+
 class BoolParamWidget(QCheckBox):
     value_changed = Signal()
 
@@ -175,6 +241,8 @@ class ParamsWidget(QGroupBox):
                 widget = FloatParamWidget(param)
             elif param.type is bool:
                 widget = BoolParamWidget(param)
+            elif param.type is str and _HEX_COLOR.match(str(param.value)):
+                widget = ColorParamWidget(param)
             else:
                 widget = TextParamWidget(param)
 
