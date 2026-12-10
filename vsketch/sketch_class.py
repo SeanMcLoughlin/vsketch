@@ -167,6 +167,7 @@ class Param(Generic[_T]):
         unit: str = "",
         decimals: int | None = None,
         description: str = "",
+        random: Any = True,
     ):
         """Create a sketch parameter.
 
@@ -213,6 +214,16 @@ class Param(Generic[_T]):
         ending in a colon at the start of a line is shown in bold::
 
             margin = vsketch.Param(10., unit="mm", description="Blank border around the art.")
+
+        ``random`` sets how the viewer's Randomize (and ``vsk save --temperature``) may
+        change the parameter, at the temperature set next to the seed. By default bounded
+        numbers are drawn from their whole range, choices from all options and booleans
+        50/50; unbounded numbers and free text are left alone. Override it with::
+
+            page = vsketch.Param("a4", choices=["a3", "a4"], random=False)  # never
+            size = vsketch.Param(10.0, 1.0, 100.0, random=vsketch.Range(5, 40, log=True))
+            shape = vsketch.Param("circle", choices=[...], random=["circle", "square"])
+            angle = vsketch.Param(0.0, random=vsketch.Custom(lambda rng, anchor, t: ...))
         """
         self.value: _T = value
         self.default: _T = value
@@ -223,6 +234,7 @@ class Param(Generic[_T]):
         self.decimals = decimals
         self.unit = unit
         self.description = description
+        self.random = random
         self.factor: float | None = None if unit == "" else vp.convert_length(unit)
 
         self.choices: tuple[_T, ...] | None = None

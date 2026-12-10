@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 import vsketch
+from vsketch.randomize import randomize
 
 from .config_widget import ConfigWidget
 from .param_widget import ParamsWidget
@@ -74,6 +75,8 @@ class SketchViewer(vpype_viewer.QtViewer):
         self._seed: Optional[int] = None
         self._thread: Optional[QThread] = None
         self._redraw_pending = False
+        # Values set by hand: randomization starts from these.
+        self._anchors: Dict[str, Any] = {}
 
         # prepare file watcher thread
         self._watch_thread = FileWatcherThread(self._path)
@@ -81,6 +84,9 @@ class SketchViewer(vpype_viewer.QtViewer):
 
         self._sidebar = SideBarWidget(get_config_path(self._path))
         self._sidebar.params_widget.paramUpdated.connect(self.redraw_sketch)  # type: ignore
+        self._sidebar.params_widget.paramEdited.connect(self.set_anchor)  # type: ignore
+        self._sidebar.seed_widget.temperatureChanged.connect(self.set_temperature)  # type: ignore
+        self._sidebar.seed_widget.keepClicked.connect(self.keep_values)  # type: ignore
         self._sidebar.seed_widget.seed_spin.valueChanged.connect(self.set_seed)  # type: ignore
         self._seed = self._sidebar.seed_widget.seed_spin.value()
         self._sidebar.config_widget.saveConfig.connect(self.save_config)  # type: ignore
@@ -110,7 +116,41 @@ class SketchViewer(vpype_viewer.QtViewer):
 
     def set_seed(self, seed: int) -> None:
         self._seed = seed
+        self.randomize_params()
         self.redraw_sketch()
+
+    def set_temperature(self, _temperature: float) -> None:
+        self.randomize_params()
+        self.redraw_sketch()
+
+    def set_anchor(self, name: str) -> None:
+        """A parameter was set by hand: randomize from its new value."""
+        if self._sketch_class is not None:
+            params = self._sketch_class.get_params()
+            if name in params:
+                self._anchors[name] = params[name].value
+
+    def keep_values(self) -> None:
+        """Make the current values the starting point for randomizing."""
+        if self._sketch_class is not None:
+            self._anchors = {n: p.value for n, p in self._sketch_class.get_params().items()}
+
+    def randomize_params(self) -> None:
+        """Set unlocked parameters from their anchors, the seed and the
+        temperature, and show the new values."""
+        if self._sketch_class is None or self._seed is None:
+            return
+        params = self._sketch_class.get_params()
+        values = randomize(
+            params,
+            self._anchors,
+            self._seed,
+            self._sidebar.seed_widget.temperature,
+            self._sidebar.params_widget.locked,
+        )
+        for name, value in values.items():
+            params[name].set_value(value)
+        self._sidebar.params_widget.update_from_param()
 
     def closeEvent(self, event):
         self._watch_thread.requestInterruption()
@@ -135,6 +175,7 @@ class SketchViewer(vpype_viewer.QtViewer):
         if self._sketch is not None:
             self._sketch.set_param_set(param_set)
             self._sidebar.params_widget.update_from_param()
+            self.keep_values()
         self.redraw_sketch()
 
     def on_like(self) -> None:
@@ -179,7 +220,10 @@ class SketchViewer(vpype_viewer.QtViewer):
                 # attempt to restore previous set of parameters
                 self._sketch_class.set_param_set(self._sketch.param_set)
 
-            self._sidebar.params_widget.set_params(self._sketch_class.get_params())
+            params = self._sketch_class.get_params()
+            self._sidebar.params_widget.set_params(params)
+            # keep anchors of known params; new ones start at their value
+            self._anchors = {n: self._anchors.get(n, p.value) for n, p in params.items()}
         else:
             self._sidebar.params_widget.set_params({})
 

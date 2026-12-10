@@ -11,6 +11,7 @@ from cookiecutter.main import cookiecutter
 from multiprocess.pool import Pool
 
 import vsketch
+from vsketch.randomize import randomize
 
 from .gui import show
 from .utils import (
@@ -314,6 +315,18 @@ class _ParamSpec:
 )
 @click.option("--destination", "-d", metavar="DEST", help="Destination path.")
 @click.option(
+    "--temperature",
+    "-t",
+    type=click.FloatRange(0.0, 1.0),
+    default=0.0,
+    show_default=True,
+    help=(
+        "How much each seed changes the parameters (as the viewer's Temperature): "
+        "0 changes nothing, 1 can move every randomizable parameter anywhere in its range. "
+        "Parameters set with --param stay fixed."
+    ),
+)
+@click.option(
     "--multiprocessing",
     "-m",
     is_flag=True,
@@ -327,6 +340,7 @@ def save(
     seed: Optional[str],
     params: List[Tuple[str, str]],
     destination: Optional[str],
+    temperature: float,
     multiprocessing: bool,
 ) -> None:
     """Save the sketch to an SVG file.
@@ -470,6 +484,14 @@ def save(
                 )
             param_name_ext += "_" + spec.name + "_" + str(sketch_params[spec.name].value)
             cmd_line_param_ext += f"-p {spec.name} {str(sketch_params[spec.name].value)} "
+
+        # randomize the other parameters from their current values
+        if temperature > 0:
+            anchors = {n: p.value for n, p in sketch_params.items()}
+            fixed = {spec.name for spec in param_specs}
+            for n, v in randomize(sketch_params, anchors, seed, temperature, fixed).items():
+                sketch_params[n].set_value(v)
+            cmd_line_param_ext += f"-t {temperature} "
 
         output_name = cast(str, name)
         output_name += param_name_ext

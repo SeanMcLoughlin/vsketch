@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 import vsketch
+from vsketch.randomize import describe as describe_random
 
 _MAX_INT = (2**31) - 1
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -233,12 +234,15 @@ def _beautify(name: str) -> str:
 
 class ParamsWidget(QGroupBox):
     paramUpdated = Signal()
+    # A parameter changed by hand (edited, reset or locked), by name.
+    paramEdited = Signal(str)
 
     def __init__(self, *args, **kwargs):
         super().__init__("Parameters", *args, **kwargs)
 
         self._widgets: Dict[str, Any] = {}
         self._resets: Dict[str, Any] = {}
+        self._locks: Dict[str, Any] = {}
 
         # layout
         self._layout = QFormLayout()
@@ -250,6 +254,7 @@ class ParamsWidget(QGroupBox):
             self._layout.removeRow(0)
         self._widgets.clear()
         self._resets.clear()
+        self._locks.clear()
 
         # hide if empty
         self.setVisible(len(params) > 0)
@@ -280,6 +285,8 @@ class ParamsWidget(QGroupBox):
             reset.clicked.connect(lambda _=False, n=name: self.reset_param(n))  # type: ignore
             # noinspection PyUnresolvedReferences
             widget.value_changed.connect(lambda n=name: self._update_reset(n))  # type: ignore
+            # noinspection PyUnresolvedReferences
+            widget.value_changed.connect(lambda n=name: self.paramEdited.emit(n))  # type: ignore
             self._resets[name] = (param, reset)
             self._update_reset(name)
             field = QWidget()
@@ -287,6 +294,16 @@ class ParamsWidget(QGroupBox):
             field_layout.setContentsMargins(0, 0, 0, 0)
             field_layout.addWidget(widget, 1)
             field_layout.addWidget(reset)
+            # lock: keep this parameter out of randomization
+            if describe_random(param) != "never randomized":
+                lock = QToolButton()
+                lock.setCheckable(True)
+                lock.setAutoRaise(True)
+                lock.setText("\U0001f513")
+                lock.setToolTip("Lock: Randomize leaves this parameter alone")
+                lock.toggled.connect(lambda on, n=name: self._on_lock(n, on))  # type: ignore
+                self._locks[name] = lock
+                field_layout.addWidget(lock)
 
             # update the widget
             self._widgets[name] = widget
@@ -295,6 +312,7 @@ class ParamsWidget(QGroupBox):
                 text += f" ({param.unit})"
             label = QLabel(text + ":")
             description = getattr(param, "description", "")
+            description += "\n\nRandomize: " + describe_random(param) + "."
             if description:
                 tip = _tooltip(description)
                 label.setToolTip(tip)
@@ -317,7 +335,18 @@ class ParamsWidget(QGroupBox):
         widget.update_from_param()
         widget.blockSignals(False)
         self._update_reset(name)
+        self.paramEdited.emit(name)
         self.emitParamUpdated()
+
+    @property
+    def locked(self) -> set:
+        return {name for name, lock in self._locks.items() if lock.isChecked()}
+
+    def _on_lock(self, name: str, on: bool) -> None:
+        self._locks[name].setText("\U0001f512" if on else "\U0001f513")
+        if on:
+            # locking keeps the value you see
+            self.paramEdited.emit(name)
 
     def _update_reset(self, name: str) -> None:
         param, reset = self._resets[name]

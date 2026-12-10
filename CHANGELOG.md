@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Temperature-controlled randomization: a Temperature setting next to the seed decides how much Randomize (or any new seed) changes the parameters. Each parameter changes with probability equal to the temperature, moving that fraction of the way from the value set by hand toward a sample of its distribution. Distributions default to a bounded number's whole range, all of a choice's options, or 50/50 for booleans, and are set per parameter with `Param(random=...)`: `False`, `vsketch.Range(lo, hi, log=...)`, a list of options, or `vsketch.Custom(fn)`. Per-parameter lock toggles keep parameters out; Keep makes the current values the new starting point. `vsk save --temperature` does the same from the command line
 * Each parameter in the viewer has a reset button that restores its declared default (greyed out while the parameter is at its default)
 * Added `description` to `Param`: shown as a tooltip when hovering over the parameter's name or input in the viewer (blank lines start paragraphs, newlines break lines, a short `label:` at the start of a line is bold)
 * String params whose value is a `#rrggbb` color get a color picker in the viewer, which updates the sketch live as you pick
