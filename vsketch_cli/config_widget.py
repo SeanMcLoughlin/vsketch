@@ -1,8 +1,10 @@
 import pathlib
+from typing import Optional
 
 import click
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -26,10 +28,11 @@ class ConfigWidget(QGroupBox):
     saveConfig = Signal(str)
     loadConfig = Signal(str)
 
-    def __init__(self, config_path: pathlib.Path):
+    def __init__(self, config_path: pathlib.Path, output_path: Optional[pathlib.Path] = None):
         super().__init__("Configs")
 
         self._config_path = config_path
+        self._output_path = output_path
 
         self._config_list = DeselectListWidget()
         size_policy = self._config_list.sizePolicy()
@@ -54,10 +57,27 @@ class ConfigWidget(QGroupBox):
         btn_layout.addWidget(save_btn)
         btn_layout.addWidget(self._load_btn)
 
+        file_btn = QPushButton("Load file...")
+        file_btn.setToolTip(
+            "Load a config (.json), or a vsketch SVG such as a liked picture, "
+            "from anywhere."
+        )
+        file_btn.clicked.connect(self.on_file_btn)  # type: ignore
+
         layout = QVBoxLayout()
         layout.addWidget(self._config_list)
         layout.addLayout(btn_layout)
+        layout.addWidget(file_btn)
         self.setLayout(layout)
+
+    def on_file_btn(self) -> None:
+        start = self._output_path if self._output_path and self._output_path.exists() else self._config_path
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load config or SVG", str(start), "Configs and vsketch SVGs (*.json *.svg)"
+        )
+        if path:
+            # noinspection PyUnresolvedReferences
+            self.loadConfig.emit(path)  # type: ignore
 
     def update_config_list(self) -> None:
         self._config_list.clear()

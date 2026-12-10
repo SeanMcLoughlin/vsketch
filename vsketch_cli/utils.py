@@ -5,7 +5,7 @@ import pathlib
 import sys
 import traceback
 from runpy import run_path
-from typing import Dict, Optional, Type
+from typing import Any, Dict, Optional, Type
 
 import click
 
@@ -53,6 +53,21 @@ def find_unique_path(
             name = base_name + "_" + str(index)
         index += 1
     return path
+
+
+def read_params_from_svg(path: pathlib.Path) -> Dict[str, Any]:
+    """Parameters (and ``__seed__``) a vsketch SVG was made with, from the
+    source string the viewer's LIKE! and ``vsk save`` embed. Raises ValueError
+    if the file has none."""
+    import ast
+    import html
+    import re
+
+    text = path.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"Vsketch with params (\{.*?\})\s*</dc:source>", text, re.S)
+    if match is None:
+        raise ValueError(f"{path.name} has no vsketch parameters in it")
+    return ast.literal_eval(html.unescape(match.group(1)))
 
 
 def load_sketch_class(path: pathlib.Path) -> Optional[Type[vsketch.SketchClass]]:

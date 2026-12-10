@@ -21,7 +21,14 @@ from .config_widget import ConfigWidget
 from .param_widget import ParamsWidget
 from .seed_widget import SeedWidget
 from .threads import DocumentSaverThread, FileWatcherThread, SketchRunnerThread
-from .utils import canonical_name, find_unique_path, get_config_path, load_sketch_class
+from .utils import (
+    canonical_name,
+    find_unique_path,
+    get_config_path,
+    load_sketch_class,
+    print_error,
+    read_params_from_svg,
+)
 
 
 class StatusLabel(QLabel):
@@ -36,12 +43,12 @@ class StatusLabel(QLabel):
 
 
 class SideBarWidget(QWidget):
-    def __init__(self, config_path: pathlib.Path):
+    def __init__(self, config_path: pathlib.Path, output_path: Optional[pathlib.Path] = None):
         super().__init__()
 
         self.seed_widget = SeedWidget()
         self.params_widget = ParamsWidget()
-        self.config_widget = ConfigWidget(config_path)
+        self.config_widget = ConfigWidget(config_path, output_path)
         self.status_label = StatusLabel()
         self.like_btn = QPushButton("LIKE!")
         self.like_btn.setStyleSheet("padding: 15px; font-weight: bold;")
@@ -82,7 +89,7 @@ class SketchViewer(vpype_viewer.QtViewer):
         self._watch_thread = FileWatcherThread(self._path)
         self._watch_thread.sketchFileChanged.connect(self.reload_sketch_class)
 
-        self._sidebar = SideBarWidget(get_config_path(self._path))
+        self._sidebar = SideBarWidget(get_config_path(self._path), self._output_dir)
         self._sidebar.params_widget.paramUpdated.connect(self.redraw_sketch)  # type: ignore
         self._sidebar.params_widget.paramEdited.connect(self.set_anchor)  # type: ignore
         self._sidebar.seed_widget.temperatureChanged.connect(self.set_temperature)  # type: ignore
@@ -166,8 +173,15 @@ class SketchViewer(vpype_viewer.QtViewer):
             json.dump(param_set, fp)
 
     def load_config(self, path: str) -> None:
-        with open(path, "r") as fp:
-            param_set = json.load(fp)
+        if path.lower().endswith(".svg"):
+            try:
+                param_set = read_params_from_svg(pathlib.Path(path))
+            except (ValueError, SyntaxError) as err:
+                print_error("Could not load parameters: ", str(err))
+                return
+        else:
+            with open(path, "r") as fp:
+                param_set = json.load(fp)
         seed = param_set.pop("__seed__", None)
         if seed is not None:
             self._seed = seed
@@ -192,6 +206,9 @@ class SketchViewer(vpype_viewer.QtViewer):
 
         # launch saving process in a thread
         params = dict(__seed__=self._sketch.vsk.random_seed, **self._sketch.param_set)
+        # a config with the same name, loadable with the Configs box's "Load file..."
+        with open(path.with_suffix(".json"), "w") as fp:
+            json.dump(params, fp)
         thread = DocumentSaverThread(
             path,
             self._sketch.vsk.document,

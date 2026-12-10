@@ -1,9 +1,10 @@
 import html
+from decimal import Decimal
 import math
 import re
 from typing import Any, Dict, Mapping
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QVBoxLayout,
     QSpinBox,
     QTextEdit,
     QToolButton,
@@ -90,6 +92,11 @@ class FloatParamWidget(QDoubleSpinBox):
             decimals = 1
         else:
             decimals = max(1, 1 - math.floor(math.log10(abs(val))))
+        if param.step is not None:
+            # Show every digit the step can produce: a step of 0.05 needs 2
+            # decimals even when the value (e.g. 1.0) alone would show only 1.
+            step_decimals = max(0, -Decimal(str(param.step)).normalize().as_tuple().exponent)
+            decimals = max(decimals, step_decimals)
         self.setDecimals(decimals)
         if param.step is not None:
             self.setSingleStep(param.step)
@@ -232,6 +239,47 @@ def _beautify(name: str) -> str:
     return name.replace("_", " ").title()
 
 
+class Section(QWidget):
+    """A titled, collapsible block of parameter rows."""
+
+    toggled = Signal(str, bool)  # title, collapsed
+
+    def __init__(self, title: str, collapsed: bool):
+        super().__init__()
+        self.title = title
+        self.count = 0
+        self.locked = 0
+        self.header = QToolButton()
+        self.header.setCheckable(True)
+        self.header.setChecked(not collapsed)
+        self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.header.setStyleSheet("QToolButton { border: none; font-weight: bold; text-align: left; }")
+        self.header.toggled.connect(self._on_toggled)  # type: ignore
+        self.form = QFormLayout()
+        self.body = QWidget()
+        self.body.setLayout(self.form)
+        self.body.setVisible(not collapsed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.header)
+        layout.addWidget(self.body)
+        self.refresh()
+
+    def _on_toggled(self, expanded: bool) -> None:
+        self.body.setVisible(expanded)
+        self.refresh()
+        self.toggled.emit(self.title, not expanded)  # type: ignore
+
+    def refresh(self) -> None:
+        self.header.setArrowType(
+            Qt.ArrowType.DownArrow if self.header.isChecked() else Qt.ArrowType.RightArrow
+        )
+        text = f"{self.title}  ({self.count})"
+        if self.locked:
+            text += f"  \U0001f512{self.locked}"
+        self.header.setText(text)
+
+
 class ParamsWidget(QGroupBox):
     paramUpdated = Signal()
     # A parameter changed by hand (edited, reset or locked), by name.
@@ -243,18 +291,51 @@ class ParamsWidget(QGroupBox):
         self._widgets: Dict[str, Any] = {}
         self._resets: Dict[str, Any] = {}
         self._locks: Dict[str, Any] = {}
+        self._sections: Dict[str, Section] = {}
+        self._lock_section: Dict[str, str] = {}
+        # Sections left collapsed, kept across sketch reloads.
+        self._collapsed: set = set()
 
-        # layout
-        self._layout = QFormLayout()
+        # layout: an Unlock all bar, then the sections
+        self._layout = QVBoxLayout()
         self.setLayout(self._layout)
+        self.unlock_btn = QPushButton("Unlock all")
+        self.unlock_btn.setToolTip("Unlock every locked parameter, so Randomize can change them again")
+        self.unlock_btn.clicked.connect(self.unlock_all)  # type: ignore
+        self._layout.addWidget(self.unlock_btn)
+        self._body = QVBoxLayout()
+        self._body.setContentsMargins(0, 0, 0, 0)
+        self._layout.addLayout(self._body)
+
+    def unlock_all(self) -> None:
+        for lock in self._locks.values():
+            lock.setChecked(False)
+
+    def _update_locked(self) -> None:
+        for section in self._sections.values():
+            section.locked = 0
+        for name in self.locked:
+            self._sections[self._lock_section[name]].locked += 1
+        for section in self._sections.values():
+            section.refresh()
+        n = len(self.locked)
+        self.unlock_btn.setText(f"Unlock all ({n})" if n else "Unlock all")
+        self.unlock_btn.setEnabled(n > 0)
+
+    def _on_section_toggled(self, title: str, collapsed: bool) -> None:
+        (self._collapsed.add if collapsed else self._collapsed.discard)(title)
 
     def set_params(self, params: Mapping[str, vsketch.Param]) -> None:
         # clean up
-        while self._layout.rowCount() > 0:
-            self._layout.removeRow(0)
+        while self._body.count():
+            item = self._body.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
         self._widgets.clear()
         self._resets.clear()
         self._locks.clear()
+        self._sections.clear()
+        self._lock_section.clear()
 
         # hide if empty
         self.setVisible(len(params) > 0)
@@ -317,7 +398,25 @@ class ParamsWidget(QGroupBox):
                 tip = _tooltip(description)
                 label.setToolTip(tip)
                 widget.setToolTip(tip)
-            self._layout.addRow(label, field)
+            title = getattr(param, "group", "")
+            if title not in self._sections:
+                section = Section(title or "", title in self._collapsed)
+                section.toggled.connect(self._on_section_toggled)  # type: ignore
+                if not title:  # ungrouped parameters sit outside any section
+                    section.header.setVisible(False)
+                self._sections[title] = section
+                self._body.addWidget(section)
+            section = self._sections[title]
+            section.form.addRow(label, field)
+            section.count += 1
+            self._lock_section[name] = title
+            if name in self._locks:
+                self._locks[name].toggled.connect(lambda _on: self._update_locked())  # type: ignore
+        # ungrouped parameters first
+        if "" in self._sections:
+            self._body.removeWidget(self._sections[""])
+            self._body.insertWidget(0, self._sections[""])
+        self._update_locked()
 
     def update_from_param(self):
         for name, widget in self._widgets.items():

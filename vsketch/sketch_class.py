@@ -168,6 +168,7 @@ class Param(Generic[_T]):
         decimals: int | None = None,
         description: str = "",
         random: Any = True,
+        group: str = "",
     ):
         """Create a sketch parameter.
 
@@ -215,6 +216,12 @@ class Param(Generic[_T]):
 
             margin = vsketch.Param(10., unit="mm", description="Blank border around the art.")
 
+        ``group`` puts the parameter in a collapsible section of the viewer's panel, named by
+        the group. Sections appear in the order their first parameter is declared, and
+        parameters without a group come first, outside any section::
+
+            margin = vsketch.Param(10., unit="mm", group="Page")
+
         ``random`` sets how the viewer's Randomize (and ``vsk save --temperature``) may
         change the parameter, at the temperature set next to the seed. By default bounded
         numbers are drawn from their whole range, choices from all options and booleans
@@ -235,6 +242,7 @@ class Param(Generic[_T]):
         self.unit = unit
         self.description = description
         self.random = random
+        self.group = group
         self.factor: float | None = None if unit == "" else vp.convert_length(unit)
 
         self.choices: tuple[_T, ...] | None = None
