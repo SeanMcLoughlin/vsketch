@@ -73,6 +73,7 @@ class SketchViewer(vpype_viewer.QtViewer):
         self._param_set: Dict[str, Any] = {}
         self._seed: Optional[int] = None
         self._thread: Optional[QThread] = None
+        self._redraw_pending = False
 
         # prepare file watcher thread
         self._watch_thread = FileWatcherThread(self._path)
@@ -191,17 +192,27 @@ class SketchViewer(vpype_viewer.QtViewer):
             self._sidebar.like_btn.setEnabled(False)
             return
 
+        # Run one redraw at a time. Changes made while one runs (e.g. dragging
+        # a slider or color picker) are coalesced into a single redraw when it
+        # finishes, so redraws can't finish out of order and leave a stale
+        # drawing up, nor pile up and compete for the CPU.
         if self._thread is not None:
-            self._thread.requestInterruption()
+            self._redraw_pending = True
+            return
         self._thread = SketchRunnerThread(self._sketch_class, self._seed, parent=self)
         # noinspection PyUnresolvedReferences
         self._thread.completed.connect(self.redraw_sketch_completed)  # type: ignore
+        # noinspection PyUnresolvedReferences
+        self._thread.finished.connect(self._thread.deleteLater)  # type: ignore
         self._sidebar.status_label.loading()
         self._thread.start()
 
     def redraw_sketch_completed(self, sketch: vsketch.SketchClass) -> None:
         self._sketch = sketch
         self._thread = None
+        if self._redraw_pending:
+            self._redraw_pending = False
+            self.redraw_sketch()
 
         if self._sketch is not None:
             self._sidebar.status_label.succeeded()
