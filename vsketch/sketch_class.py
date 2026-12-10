@@ -209,11 +209,13 @@ class Param(Generic[_T]):
             mode = vsketch.Param("simple", choices=["simple", "complex", "versatile"])
 
         A description is shown as a tooltip when hovering over the parameter in the viewer.
-        Blank lines separate paragraphs::
+        Blank lines separate paragraphs, a single newline breaks the line, and a short label
+        ending in a colon at the start of a line is shown in bold::
 
             margin = vsketch.Param(10., unit="mm", description="Blank border around the art.")
         """
         self.value: _T = value
+        self.default: _T = value
         self.type = type(value)
         self.min = self.type(min_value) if min_value is not None else None  # type: ignore
         self.max = self.type(max_value) if max_value is not None else None  # type: ignore

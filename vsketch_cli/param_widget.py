@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QTextEdit,
+    QToolButton,
     QWidget,
 )
 
@@ -207,11 +208,22 @@ class BoolParamWidget(QCheckBox):
         self.setChecked(bool(self._param.value))
 
 
+_LABEL = re.compile(r"^([^:<>]{1,30}):\s")
+
+
 def _tooltip(description: str) -> str:
     """Description as rich text, so Qt word-wraps the tooltip. Blank lines
-    separate paragraphs."""
-    paragraphs = [p.strip() for p in description.strip().split("\n\n") if p.strip()]
-    return "".join(f"<p>{html.escape(' '.join(p.split()))}</p>" for p in paragraphs)
+    separate paragraphs, single newlines break lines, and a short label at
+    the start of a line ("Small:", "dither:") is shown in bold."""
+    paragraphs = []
+    for para in description.strip().split("\n\n"):
+        lines = []
+        for line in para.split("\n"):
+            line = html.escape(" ".join(line.split()))
+            lines.append(_LABEL.sub(r"<b>\1</b>: ", line))
+        if any(lines):
+            paragraphs.append("<p>" + "<br>".join(l for l in lines if l) + "</p>")
+    return "".join(paragraphs)
 
 
 def _beautify(name: str) -> str:
@@ -226,6 +238,7 @@ class ParamsWidget(QGroupBox):
         super().__init__("Parameters", *args, **kwargs)
 
         self._widgets: Dict[str, Any] = {}
+        self._resets: Dict[str, Any] = {}
 
         # layout
         self._layout = QFormLayout()
@@ -236,6 +249,7 @@ class ParamsWidget(QGroupBox):
         while self._layout.rowCount() > 0:
             self._layout.removeRow(0)
         self._widgets.clear()
+        self._resets.clear()
 
         # hide if empty
         self.setVisible(len(params) > 0)
@@ -258,6 +272,22 @@ class ParamsWidget(QGroupBox):
             # noinspection PyUnresolvedReferences
             widget.value_changed.connect(self.emitParamUpdated)  # type: ignore
 
+            # reset button: back to the declared value, greyed out while there
+            reset = QToolButton()
+            reset.setText("\u21ba")
+            reset.setAutoRaise(True)
+            reset.setToolTip(f"Reset to the default value ({param.default})")
+            reset.clicked.connect(lambda _=False, n=name: self.reset_param(n))  # type: ignore
+            # noinspection PyUnresolvedReferences
+            widget.value_changed.connect(lambda n=name: self._update_reset(n))  # type: ignore
+            self._resets[name] = (param, reset)
+            self._update_reset(name)
+            field = QWidget()
+            field_layout = QHBoxLayout(field)
+            field_layout.setContentsMargins(0, 0, 0, 0)
+            field_layout.addWidget(widget, 1)
+            field_layout.addWidget(reset)
+
             # update the widget
             self._widgets[name] = widget
             text = _beautify(name)
@@ -269,13 +299,29 @@ class ParamsWidget(QGroupBox):
                 tip = _tooltip(description)
                 label.setToolTip(tip)
                 widget.setToolTip(tip)
-            self._layout.addRow(label, widget)
+            self._layout.addRow(label, field)
 
     def update_from_param(self):
-        for widget in self._widgets.values():
+        for name, widget in self._widgets.items():
             widget.blockSignals(True)
             widget.update_from_param()
             widget.blockSignals(False)
+            self._update_reset(name)
+
+    def reset_param(self, name: str) -> None:
+        """Put a param back to its declared value and redraw."""
+        param, _ = self._resets[name]
+        param.set_value(param.default)
+        widget = self._widgets[name]
+        widget.blockSignals(True)
+        widget.update_from_param()
+        widget.blockSignals(False)
+        self._update_reset(name)
+        self.emitParamUpdated()
+
+    def _update_reset(self, name: str) -> None:
+        param, reset = self._resets[name]
+        reset.setEnabled(param.value != param.default)
 
     # def set_param_set(self, param_set: Mapping[str, Any]) -> None:
     #     for name, value in param_set.items():
