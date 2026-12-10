@@ -166,6 +166,7 @@ class Param(Generic[_T]):
         step: None | float | int = None,
         unit: str = "",
         decimals: int | None = None,
+        description: str = "",
     ):
         """Create a sketch parameter.
 
@@ -206,6 +207,11 @@ class Param(Generic[_T]):
         Numeral types and string parameters may have a set of possibly choices::
 
             mode = vsketch.Param("simple", choices=["simple", "complex", "versatile"])
+
+        A description is shown as a tooltip when hovering over the parameter in the viewer.
+        Blank lines separate paragraphs::
+
+            margin = vsketch.Param(10., unit="mm", description="Blank border around the art.")
         """
         self.value: _T = value
         self.type = type(value)
@@ -214,6 +220,7 @@ class Param(Generic[_T]):
         self.step = step
         self.decimals = decimals
         self.unit = unit
+        self.description = description
         self.factor: float | None = None if unit == "" else vp.convert_length(unit)
 
         self.choices: tuple[_T, ...] | None = None

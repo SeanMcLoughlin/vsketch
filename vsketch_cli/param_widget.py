@@ -1,3 +1,4 @@
+import html
 import math
 import re
 from typing import Any, Dict, Mapping
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -205,6 +207,13 @@ class BoolParamWidget(QCheckBox):
         self.setChecked(bool(self._param.value))
 
 
+def _tooltip(description: str) -> str:
+    """Description as rich text, so Qt word-wraps the tooltip. Blank lines
+    separate paragraphs."""
+    paragraphs = [p.strip() for p in description.strip().split("\n\n") if p.strip()]
+    return "".join(f"<p>{html.escape(' '.join(p.split()))}</p>" for p in paragraphs)
+
+
 def _beautify(name: str) -> str:
     """Concert variable name to a user friendly string."""
     return name.replace("_", " ").title()
@@ -251,10 +260,15 @@ class ParamsWidget(QGroupBox):
 
             # update the widget
             self._widgets[name] = widget
-            label = _beautify(name)
+            text = _beautify(name)
             if param.unit != "":
-                label += f" ({param.unit})"
-            label += ":"
+                text += f" ({param.unit})"
+            label = QLabel(text + ":")
+            description = getattr(param, "description", "")
+            if description:
+                tip = _tooltip(description)
+                label.setToolTip(tip)
+                widget.setToolTip(tip)
             self._layout.addRow(label, widget)
 
     def update_from_param(self):

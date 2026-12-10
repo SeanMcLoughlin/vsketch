@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Added `description` to `Param`: shown as a tooltip when hovering over the parameter's name or input in the viewer
 * String params whose value is a `#rrggbb` color get a color picker in the viewer, which updates the sketch live as you pick
 * The viewer runs one redraw at a time and coalesces param changes made meanwhile into a single follow-up redraw. Fast changes (dragging a color picker, clicking spin boxes) no longer pile up redraws or leave a stale drawing showing
 * Fixed the viewer sometimes showing a stale drawing when params change quickly: an older redraw finishing after a newer one no longer replaces it
